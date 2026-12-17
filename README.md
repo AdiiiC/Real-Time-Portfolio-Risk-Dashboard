@@ -85,11 +85,41 @@ docker compose down
 | Beta & Sharpe ratio | Portfolio-level KPIs vs SPY benchmark |
 | Component VaR | Per-ticker risk contribution |
 | Stress scenarios | 8 macro shock scenarios (crash, rate spike, etc.) |
-| Kupiec backtesting | Statistical VaR model validation (Proportion of Failures test) |
+| Kupiec backtesting | Kupiec and Christoffersen tests with a Basel traffic light |
 | Black-Scholes Greeks | Delta, Gamma, Vega, Theta from live option chains |
 | Multi-portfolio comparison | Side-by-side NAV, VaR, Beta, Sharpe across portfolios |
 | SQLite persistence | Price ticks and VaR snapshots stored across sessions |
 | Auth gate | Login wall via streamlit-authenticator |
+
+---
+
+## VaR backtest on real data
+
+The dashboard's rolling one-day historical-simulation VaR (250-day window), backtested on the
+default portfolio using daily adjusted closes from Yahoo Finance, 2019-01-03 to 2026-11-30
+(1,738 test days). Reproduce with `python -m scripts.backtest_var`.
+
+| VaR level | Breaches | Breach rate | Expected | Kupiec p | Christoffersen p | Basel zone |
+|---|---|---|---|---|---|---|
+| 95% | 96 | 5.52% | 5.0% | 0.32 | 0.002 | Green |
+| 99% | 38 | 2.19% | 1.0% | <0.0001 | 0.057 | Red |
+
+At 95% the breach rate is consistent with the model (Kupiec passes), but breaches cluster in
+volatile periods (Christoffersen rejects independence). At 99% the model breaches 2.2× too often.
+A one-year historical window reacts slowly to volatility spikes such as March 2020;
+volatility-scaled (filtered) historical simulation is the usual fix.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+The tests check Monte Carlo VaR against the closed-form normal VaR, component VaR, Black-Scholes
+Greeks against textbook values, the Kupiec, Christoffersen and Basel calculations, the day
+alignment of the backtest, and the stress scenarios. GitHub Actions runs ruff, a syntax check
+of every module and the tests on each push and pull request.
 
 ---
 
@@ -106,9 +136,12 @@ docker compose down
 │   └── portfolio.py         # MTM valuation, account info, historical returns
 ├── risk/
 │   ├── var_engine.py        # Monte Carlo VaR, CVaR, beta, Sharpe, component VaR
-│   ├── backtesting.py       # Kupiec test
+│   ├── backtesting.py       # Kupiec, Christoffersen, Basel traffic light
 │   ├── greeks.py            # Black-Scholes Greeks + option chain
 │   └── stress_scenarios.py  # Stress test P&L
+├── scripts/
+│   └── backtest_var.py      # Reproducible VaR backtest on real prices
+├── tests/                   # pytest suite (run in GitHub Actions)
 ├── db/
 │   └── persistence.py       # SQLite price/VaR history
 ├── streaming/
