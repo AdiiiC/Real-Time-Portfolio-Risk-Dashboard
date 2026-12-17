@@ -1042,7 +1042,9 @@ with tab_bt:
                       help="p > 0.05 means the breach rate is statistically consistent with the model.")
             c6.metric("Basel Rating",
                       f"{tl_col} {tl.upper()}",
-                      help="Basel II/III Traffic Light: Green (≤1.5× expected) / Yellow (≤3×) / Red (>3×).")
+                      help="Basel II/III Traffic Light from the binomial probability of this many breaches: "
+                           "Green (<95%) / Yellow (<99.99%) / Red (≥99.99%). "
+                           "For 99% VaR over 250 days: 0–4 green, 5–9 yellow, 10+ red.")
 
             # Christoffersen test
             st.markdown(

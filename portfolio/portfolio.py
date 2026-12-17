@@ -1,5 +1,6 @@
 import yfinance as yf
 import datetime
+import pandas as pd
 from config.settings import (
     PORTFOLIO, LOOKBACK_DAYS, USE_LIVE_PORTFOLIO,
     ALPACA_API_KEY, ALPACA_SECRET_KEY
@@ -74,13 +75,12 @@ def get_single_position(symbol: str) -> dict:
     }
 
 
-def get_historical_returns(portfolio: dict = None) -> "pd.DataFrame":
+def get_historical_returns(portfolio: dict = None) -> pd.DataFrame:
     """
     Download historical daily returns for the portfolio tickers.
     Results are cached by portfolio composition and date to avoid
     re-downloading 252 days of data on every VaR recompute.
     """
-    import pandas as pd
     if portfolio is None:
         portfolio = get_live_portfolio() if USE_LIVE_PORTFOLIO else PORTFOLIO
 

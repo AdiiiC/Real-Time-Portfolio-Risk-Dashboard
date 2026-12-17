@@ -9,7 +9,7 @@ Lookback extended to 250 trading days (~1 calendar year) for statistical validit
 """
 import numpy as np
 import pandas as pd
-from scipy.stats import chi2
+from scipy.stats import binom, chi2
 
 
 def kupiec_test(var_series: pd.Series, realized_series: pd.Series,
@@ -31,13 +31,15 @@ def kupiec_test(var_series: pd.Series, realized_series: pd.Series,
     p_actual = n_breach / n_total if n_total > 0 else 0
     p_expect = 1 - confidence
 
-    if n_breach in (0, n_total):
-        lr_stat = 0.0
-    else:
-        lr_stat = -2 * (
-            n_breach       * np.log(p_expect / p_actual)
-            + (n_total - n_breach) * np.log((1 - p_expect) / (1 - p_actual))
-        )
+    # LR = 2·[x·ln(p̂/p) + (n−x)·ln((1−p̂)/(1−p))]; a term with a zero count drops
+    # out (0·ln 0 = 0). Zero breaches is evidence too: a model that never breaches
+    # is overstating risk.
+    lr_stat = 0.0
+    if n_breach > 0:
+        lr_stat += n_breach * np.log(p_actual / p_expect)
+    if n_total - n_breach > 0:
+        lr_stat += (n_total - n_breach) * np.log((1 - p_actual) / (1 - p_expect))
+    lr_stat *= 2
 
     p_value = float(1 - chi2.cdf(lr_stat, df=1))
     passed  = p_value > 0.05
@@ -101,17 +103,20 @@ def christoffersen_independence_test(breach_series: pd.Series) -> dict:
 def basel_traffic_light(n_breach: int, n_total: int, confidence: float = 0.95) -> str:
     """
     Basel II/III Traffic Light for model validation.
-    Compares actual breach count to expected count at the given confidence level.
+    Zones come from the cumulative binomial probability of seeing at most
+    `n_breach` breaches if the model were correctly calibrated.
 
-    Green  : breaches ≤ 1.5× expected  — model performing well
-    Yellow : breaches 1.5–3× expected  — model under scrutiny
-    Red    : breaches > 3× expected    — model requires recalibration
+    Green  : below 95%          — model performing well
+    Yellow : 95% to below 99.99% — model under scrutiny
+    Red    : 99.99% or above     — model requires recalibration
+
+    For 99% VaR over 250 days this reproduces the Basel zones:
+    0–4 breaches green, 5–9 yellow, 10 or more red.
     """
-    expected = (1 - confidence) * n_total
-    ratio    = n_breach / (expected + 1e-12)
-    if ratio <= 1.5:
+    cum_prob = binom.cdf(n_breach, n_total, 1 - confidence)
+    if cum_prob < 0.95:
         return "green"
-    elif ratio <= 3.0:
+    elif cum_prob < 0.9999:
         return "yellow"
     else:
         return "red"
@@ -121,8 +126,10 @@ def run_historical_backtest(returns_df: pd.DataFrame, prices: dict,
                              confidence: float = 0.95,
                              lookback: int = 250) -> dict:
     """
-    Rolling VaR backtest over the last `lookback` trading days.
-    250 days (~1 year) is the Basel standard for adequate statistical power.
+    Rolling one-day historical-simulation VaR backtest.
+    Each day's VaR comes from the previous `lookback` trading days and is
+    compared with that same day's realised P&L. 250 days (~1 year) is the
+    Basel standard for the estimation window.
 
     Returns Kupiec POF results, Christoffersen independence test,
     Basel traffic light, and full aligned P&L/VaR series.
@@ -139,13 +146,13 @@ def run_historical_backtest(returns_df: pd.DataFrame, prices: dict,
     port_returns = returns_df[tickers].values @ weights
 
     var_estimates, realized_pnl, dates = [], [], []
-    for i in range(lookback, len(port_returns) - 1):
-        window  = port_returns[i - lookback: i]
+    for i in range(lookback, len(port_returns)):
+        window  = port_returns[i - lookback: i]   # information up to day i-1
         var_est = float(-np.percentile(window, (1 - confidence) * 100)) * total_nav
-        actual  = float(port_returns[i + 1]) * total_nav
+        actual  = float(port_returns[i]) * total_nav
         var_estimates.append(var_est)
         realized_pnl.append(actual)
-        dates.append(returns_df.index[i + 1])
+        dates.append(returns_df.index[i])
 
     var_s  = pd.Series(var_estimates, index=dates)
     pnl_s  = pd.Series(realized_pnl,  index=dates)

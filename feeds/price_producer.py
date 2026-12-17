@@ -1,4 +1,6 @@
-import json, time, random
+import json
+import time
+import random
 from confluent_kafka import Producer
 from alpaca.data.live import StockDataStream
 from config.settings import (
@@ -53,7 +55,8 @@ def stream_prices():
     wss.run()
 
 if __name__ == "__main__":
-    import datetime, pytz
+    import datetime
+    import pytz
     now_et = datetime.datetime.now(pytz.timezone("US/Eastern"))
     market_open = now_et.replace(hour=9, minute=30, second=0, microsecond=0)
     market_close = now_et.replace(hour=16, minute=0, second=0, microsecond=0)
